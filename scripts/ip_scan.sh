@@ -3,9 +3,15 @@
 # and exits 2 if any pattern fails to run (a pattern that cannot run is a
 # pattern that never hits, which is worse than no pattern at all).
 #
+# CANONICAL COPY: markrpeters/public-repo-denylist, scanner/ip_scan.sh. Every
+# consuming repository vendors this file byte-for-byte together with
+# ip_scan_selftest.sh, setup-private-terms.sh and the ip_scan.sha256 pin; the
+# self-test fails when a vendored copy drifts from the pin. Fix it at the
+# source, regenerate the pin, re-vendor. Do not edit a vendored copy.
+#
 # Scans every git-tracked text file (or every file under the tree when not in
-# a git repo), excluding this script, its self-test, and the private-terms
-# file, and writes one hit list per pattern to $OUT (default: scan-results/,
+# a git repo), excluding this script, its self-test, the private-terms file
+# and the sha256 pin (whose hashes would trip the sha256 class), and writes one hit list per pattern to $OUT (default: scan-results/,
 # git-ignored). scripts/ip_scan_selftest.sh is the positive control: it plants
 # one fictional identifier per class and requires this scan to fail on each.
 #
@@ -39,6 +45,11 @@
 #     an invalid range. Put "-" last instead.
 #   * A single backslash in a file is matched by "\\" in the pattern. "\\\\"
 #     matches two and silently misses DOMAIN\user and C:\Users\name.
+#   * file(1) reports .ts/.mjs as application/javascript (and some builds say
+#     typescript/ecmascript), so the type filter names them explicitly — a bare
+#     "text/" filter silently skips every TypeScript source file. And if file(1)
+#     is missing altogether the file list is empty and a scan of nothing would
+#     PASS, so its absence is fatal.
 #
 # Usage: scripts/ip_scan.sh [repo-root] [out-dir] [--require-private]
 #   --require-private  exit 3 if zero private terms were loaded (used by the
@@ -53,6 +64,8 @@ OUT=${2:-$ROOT/scan-results}
 SELF=scripts/ip_scan.sh
 SELFTEST=scripts/ip_scan_selftest.sh
 PRIVATE=scripts/ip_scan.private
+PIN=scripts/ip_scan.sha256
+command -v file >/dev/null 2>&1 || { echo "BROKEN: file(1) is not installed; the file list would be empty and a scan of nothing passes"; exit 2; }
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 : > "$OUT/grep-errors.txt"
@@ -63,11 +76,15 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 else
     find . -type f -not -path './.git/*' -not -path './.venv/*' -not -path './scan-results/*' -print0
 fi | xargs -0 file --mime-type 2>/dev/null \
-   | grep -E 'text/|json|xml|csv|yaml|toml|x-empty' | cut -d: -f1 | sed 's#^\./##' \
-   | grep -vxF "$SELF" | grep -vxF "$SELFTEST" | grep -vxF "$PRIVATE" | grep -v '^scan-results/' > "$OUT/files.txt"
+   | grep -E 'text/|json|xml|csv|yaml|toml|javascript|typescript|ecmascript|x-empty' | cut -d: -f1 | sed 's#^\./##' \
+   | grep -vxF "$SELF" | grep -vxF "$SELFTEST" | grep -vxF "$PRIVATE" | grep -vxF "$PIN" | grep -v '^scan-results/' > "$OUT/files.txt"
 
 N=$(wc -l < "$OUT/files.txt")
 echo "scanning $N text files under $ROOT"
+if [ "$N" -eq 0 ]; then
+    echo "BROKEN: no text files found under $ROOT (wrong root, empty tree, or file(1) misbehaving); a scan of nothing must not pass"
+    exit 2
+fi
 
 FAIL=0
 SCAN_NOTE=""
