@@ -136,6 +136,13 @@ these guards run on every model turn. Identifiers were scrubbed, fixtures use
 RFC 5737 documentation addresses and invented names, and a scan gate enforces
 that in CI.
 
+## How this is built
+
+Agentic coding tools (Claude Code) are used in this repository under an
+eval-gated methodology: nothing merges without the test suite, the lint
+check, the data-hygiene scan and its self-test, and a cold-read review of
+user-facing text.
+
 ## Development and CI
 
 ```bash
